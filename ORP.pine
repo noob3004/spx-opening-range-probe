@@ -7,6 +7,12 @@
 // Portrait preset: Saint Tail artwork. Third-party artwork rights reserved.
 // v7.21.1: share EOD serialization, historical dashboard storage and row rendering.
 // v7.21.1 layout revision: the bottom-left signature carries the full name, version and author. EOD schema: ORRP720.
+// v7.21.2: compact marker placement and viewport-scoped display snapshots.
+// v7.21.3: restore a fully populated signature grid throughout the portrait.
+// v7.21.4: automatically place the dashboard above or below the visible right-side candles.
+// v7.21.5: compare candle coverage in all four corners of the current view.
+// v7.21.6: anchor the dashboard to the corner selected in Display settings.
+// v7.21.7: close the US cash session on published half-days; align model scores across EOD outputs.
 indicator(
     "SPX Opening Range Probe (ORP) By VincentWangCD",
     shorttitle = "ORP",
@@ -26,6 +32,9 @@ indicator(
 // OR30 / 首小时按时钟冻结，缺K不评估。15分钟不评估OR5开盘模块。
 // 5/15分钟为工程适配，原1分钟研究结果不能直接当成高周期胜率。
 // 保留原始1分钟交易条件；本版不新增plot或request.security调用。
+
+// 自动识别图表标的。切换图表时 TradingView 重新加载脚本。仅匹配的实例处理 RTH、绘图和日志。
+bool orpSymbolActive = syminfo.ticker != "SOXX"
 
 // Current-chart bar size. Minute windows round UP; structural bar counts do not.
 int chartMinutes719 = timeframe.isminutes ? timeframe.multiplier : 1
@@ -218,19 +227,19 @@ string G_EXPAND  = "10 中性突破扩张 / Expansion Guard"
 string G_EARLY   = "11 早盘观察 / Early Watch"
 string G_STRUCTURE = "12 10:30价格结构 / Price Structure"
 
-string G_V710 = "13 清晰显示与性能 v7.19"
+string G_V710 = "13 清晰显示与性能"
 bool orangeCounter710 = input.bool(true, "逆实时信号显示橙色", group=G_V710, display=display.none, tooltip="橙色：触发该根K线时实时方向至少反向±3，价格在VWAP和OR外同侧，OR外连续接受至少3根。BD/TD和Probe都适用。只改变颜色，不过滤信号；不再用10:30冻结方向着橙色。")
-float stackSpace710 = input.float(0.60, "菱形与三角形间距（当前周期ATR倍数）", minval=0.25, maxval=1.0, step=0.05, group=G_V710, display=display.none, tooltip="同根：K线下方先BD菱形，再紧接B PROBE三角形；顶部对称排列。默认间距0.60倍当前周期ATR。核心图形仅相对本根K线定位，不再被文字框推远。相邻信号最多额外错开0.10倍ATR。可调0.25~1.00；缩放会改变像素间距。仅影响显示。")
+float stackSpace710 = input.float(0.60, "菱形与三角形间距（当前周期ATR倍数）", minval=0.25, maxval=1.0, step=0.05, group=G_V710, display=display.none, tooltip="同根出现菱形和三角形时的价格间距，以当前周期 ATR 计。固定上下沿模式下，三角形位置由主图边缘决定。")
 string noteFont710 = input.string("正常", "E / NEXT / O 字号（F/r固定正常）", options=["小", "正常", "大"], group=G_V710, display=display.none)
 bool extraOR710 = input.bool(true, "提前绘制并保留OR扩展长横线", group=G_V710, display=display.none, tooltip="OR锁定后，基础上下0.5R/1R始终保留；开启后再提前覆盖已收盘价上下各若干档。每0.5R一档，已添加档位当天只增不减。线从首次可知时刻画起，向该日右端延长，不回填到此前。淡色细实线；仅距离参考。")
 int aheadOR714 = input.int(5, "已收盘价上方/下方各提前几档", minval=4, maxval=6, group=G_V710, display=display.none, tooltip="默认每侧5档。OR刚锁定且价格在区间内时，提前画出上下0.5R至2.5R。随着价格扩展继续补足前方5档，旧线当天保留。每侧最多128档（64R）保护异常极窄OR；超过时显示提示。可见历史共用480根线，优先保留靠右的完整交易日。")
 bool showSessionVWAP710 = input.bool(true, "显示本脚本VWAP中线", group=G_V710, display=display.none, tooltip="若已添加单独VWAP指标，可关闭本中线以免重叠。这里只隐藏线；方向、信号和Journal仍按本脚本原均价计算。两个指标的时段、数据或缺量处理不同，均价不保证相同。")
-bool riskPanel710 = input.bool(false, "显示右下角简短实时结构提示", group=G_V710, display=display.none)
+bool riskPanel710 = input.bool(false, "显示简短实时结构提示", group=G_V710, display=display.none)
 bool riskAlert710 = input.bool(false, "逆实时信号触发alert()提醒", group=G_V710, display=display.none, tooltip="仅当前K线收盘提醒，需创建Any alert() function call。Journal仅备份模式下不发送此提醒。")
-float noteSpace7102 = input.float(1.0, "文字框避让间距（倍数）", minval=0.5, maxval=3.0, step=0.25, group=G_V710, display=display.none, tooltip="F/r/E/NEXT使用实底白字短框，尖角与触发K线同一时间。文字框放在菱形/三角形外侧，并避让附近已有文字框。核心图形优先贴近自己的K线，不受文字框影响；缩得很小时仍可能拥挤。只改变显示位置，不改变信号。")
-int noteNearBars7102 = input.int(5, "邻近文字框避让范围（K数）", minval=1, maxval=12, group=G_V710, display=display.none, tooltip="新文字框只检查当前与此前这些K线的图形及文字框。后续BD/TD/Probe始终贴近自己的K线，不为旧框让位。不读取未来K线，不移动已有历史框；缩放很远时仍可能拥挤。")
+float noteSpace7102 = input.float(1.0, "文字框间距（倍数）", minval=0.5, maxval=3.0, step=0.25, group=G_V710, display=display.none, tooltip="F/r/E/NEXT使用实底白字短框，尖角与触发K线同一时间。贴近实体模式分开同根同向的框。影线外模式还会避让邻近K线的框。核心图形优先贴近自己的K线，不受文字框影响；缩得很小时仍可能拥挤。只改变显示位置，不改变信号。")
+int noteNearBars7102 = input.int(5, "邻近文字框避让范围（K数）", minval=1, maxval=12, group=G_V710, display=display.none, tooltip="影线外（旧版）模式下，新文字框检查当前与此前这些K线的图形及文字框。后续BD/TD/Probe始终贴近自己的K线，不为旧框让位。不读取未来K线，不移动已有历史框；缩放很远时仍可能拥挤。")
 string noteSize710 = noteFont710 == "大" ? size.large : noteFont710 == "小" ? size.small : size.normal
-bool visible710 = time >= chart.left_visible_bar_time and time <= chart.right_visible_bar_time
+bool visible710 = orpSymbolActive and time >= chart.left_visible_bar_time and time <= chart.right_visible_bar_time
 
 
 string G_V711 = "14 开盘5~30分钟与Probe复核 v7.19"
@@ -595,7 +604,7 @@ bool showProbe = input.bool(
 
 bool showDashboard = input.bool(
     true,
-    "显示右上角Dashboard",
+    "显示仪表盘",
     group = G_DISPLAY,
     display = display.none
 )
@@ -635,7 +644,7 @@ string journalCloseSession = input.session(
 
 bool journalUseExchangeClose = input.bool(
     true,
-    "同时识别交易所最后一根RTH K（兼容提前收盘）",
+    "使用交易所末根K及已公布半日市13:00收盘",
     group = G_JOURNAL,
     display = display.none
 )
@@ -970,6 +979,16 @@ string expansionSession = input.session(
 int EXPAND_MIN_LIVE_SCORE = 3
 int EXPAND_CONFIRM_BARS = 3
 
+string markerLayout = input.string("贴近实体", "信号位置", options=["贴近实体", "Probe 固定在上下沿", "影线外（旧版）"], group=G_V710, display=display.none, tooltip="默认把三角形放在实体附近，同根菱形排在外侧。固定模式把 T/B PROBE 放在主图上/下沿，横向对齐触发K线。")
+bool wickLayout = markerLayout == "影线外（旧版）"
+bool edgeProbe = markerLayout == "Probe 固定在上下沿"
+string dashPlacement = input.string("固定右上", "仪表盘位置", options=["固定右上", "固定右下", "固定左上", "固定左下"], group=G_DISPLAY, display=display.none, tooltip="仪表盘固定在所选角落。选择左下角时，署名移到右下角。")
+var string dashAnchor = switch dashPlacement
+    "固定右下" => position.bottom_right
+    "固定左上" => position.top_left
+    "固定左下" => position.bottom_left
+    => position.top_right
+
 // ============================================================================
 // 08. SESSION LOGIC — v7.4按纽约日期重置、拒绝残缺开盘日
 // Pine v6 bool永远只有 true / false。
@@ -977,7 +996,7 @@ int EXPAND_CONFIRM_BARS = 3
 // ============================================================================
 
 // 这些模块以分钟为单位设计；换成5分钟会改变确认K数与效能窗口。
-if barstate.isfirst and not supportedTF719
+if orpSymbolActive and barstate.isfirst and not supportedTF719
     runtime.error("本工具支持SPX/SPY的1、5、15、30、60分钟图，请使用标准蜡烛图。")
 
 // Compare dates numerically in the configured market timezone, including DST.
@@ -985,11 +1004,24 @@ f_day_id7171(int ts) =>
     year(ts, marketTZ) * 10000 + month(ts, marketTZ) * 100 + dayofmonth(ts, marketTZ)
 
 int marketDay7171 = f_day_id7171(time)
+var int firstViewDate = f_day_id7171(chart.left_visible_bar_time)
+var int lastViewDate = f_day_id7171(chart.right_visible_bar_time)
+var int latestLoadedDate = f_day_id7171(last_bar_time)
+// Include the full opening of a partially visible session and the live dashboard fallback.
+bool dashboardDate = showDashboard and (marketDay7171 >= latestLoadedDate or (marketDay7171 >= firstViewDate and marketDay7171 <= lastViewDate))
 bool newMarketDate = barstate.isfirst or marketDay7171 != marketDay7171[1]
 var string dayKey = ""
 if newMarketDate
     dayKey := str.format_time(time, "yyyy-MM-dd", marketTZ)
-bool inRTHClock = not na(time(timeframe.period, rthSession, marketTZ))
+int chartOpenM719 = hour(time, marketTZ) * 60 + minute(time, marketTZ)
+int chartCloseM719 = hour(time_close, marketTZ) * 60 + minute(time_close, marketTZ)
+// NYSE cash-equity early closes announced for 2023–2028. Keep custom sessions independent.
+var array<int> nyseHalfDays = array.from(
+    20230703, 20231124, 20240703, 20241129, 20241224, 20250703, 20251128, 20251224,
+    20261127, 20261224, 20271126, 20280703, 20281124)
+bool scheduledHalfDay = (syminfo.ticker == "SPX" or syminfo.ticker == "SPY" or syminfo.ticker == "SOXX") and marketTZ == "America/New_York" and rthSession == "0930-1600" and nyseHalfDays.includes(marketDay7171)
+// A coarse native candle crossing 13:00 includes later prices. Never use it as a cash close.
+bool inRTHClock = orpSymbolActive and not na(time(timeframe.period, rthSession, marketTZ)) and (not scheduledHalfDay or (chartOpenM719 < 780 and chartCloseM719 <= 780))
 bool rthResetBar = inRTHClock and (newMarketDate or not inRTHClock[1])
 int rthStartHour = int(str.tonumber(str.substring(rthSession, 0, 2)))
 int rthStartMinute = int(str.tonumber(str.substring(rthSession, 2, 4)))
@@ -1004,8 +1036,6 @@ bool inFH = inRTH and not na(time(timeframe.period, fhSession, marketTZ))
 // The configured EOD minute may sit inside a 5/15-minute candle.
 int journalStartM719 = int(str.tonumber(str.substring(journalCloseSession, 0, 2))) * 60 + int(str.tonumber(str.substring(journalCloseSession, 2, 4)))
 int journalEndM719 = int(str.tonumber(str.substring(journalCloseSession, 5, 7))) * 60 + int(str.tonumber(str.substring(journalCloseSession, 7, 9)))
-int chartOpenM719 = hour(time, marketTZ) * 60 + minute(time, marketTZ)
-int chartCloseM719 = hour(time_close, marketTZ) * 60 + minute(time_close, marketTZ)
 bool inJournalClose = chartOpenM719 < journalEndM719 and chartCloseM719 > journalStartM719
 bool inNextDayWindow = inRTH and not na(time(timeframe.period, nextDayWindowSession, marketTZ))
 bool inPowerWindow = inRTH and not na(time(timeframe.period, "1530-1600", marketTZ))
@@ -1026,7 +1056,7 @@ int rthEndM719 = int(str.tonumber(str.substring(rthSession, 5, 7))) * 60 + int(s
 int rthStartM720 = rthStartHour * 60 + rthStartMinute
 bool orAligned720 = hourly720 ? (orStartM == rthStartM720 and orExpectedMinutes719 == 30) : ((orStartM - rthStartM720) % chartMinutes719 == 0 and (orEndM - rthStartM720) % chartMinutes719 == 0)
 bool fhAligned720 = (fhStartM - rthStartM720) % chartMinutes719 == 0 and (fhEndM - rthStartM720) % chartMinutes719 == 0
-if barstate.isfirst and (not orAligned720 or not fhAligned720)
+if orpSymbolActive and barstate.isfirst and (not orAligned720 or not fhAligned720)
     runtime.error("OR及首小时时段须对齐从RTH开盘起的当前K线；1小时图OR须为开盘前30分钟。建议保持纽约09:30默认设置。")
 bool fhEnd = inFH and barCloseM == fhEndM and barstate.isconfirmed
 bool signalBarReady = not confirmProbeSignals or barstate.isconfirmed
@@ -1046,7 +1076,7 @@ if inRTH
 
 // 优先使用设置的收盘分钟，也兼容交易所标识的提前收盘；一天只记一次。
 // 若数据源在最后一分钟没有成交/更新，交易所标识也可能缺失，不能保证补出缺失K。
-bool journalCloseBar = inRTH and barstate.isconfirmed and not journalDayClosed and (inJournalClose or (journalUseExchangeClose and session.islastbar_regular))
+bool journalCloseBar = inRTH and barstate.isconfirmed and not journalDayClosed and (inJournalClose or (journalUseExchangeClose and (session.islastbar_regular or (scheduledHalfDay and chartCloseM719 == 780))))
 bool chartIsSPY = syminfo.ticker == "SPY"
 string ndPriceSymbol = nextDayRefMode == "Auto" and chartIsSPY ? syminfo.tickerid : nextDayRefSymbol
 
@@ -1054,12 +1084,15 @@ string ndPriceSymbol = nextDayRefMode == "Auto" and chartIsSPY ? syminfo.tickeri
 // 09. PREVIOUS DAILY ATR
 // ============================================================================
 
-float atr20 = request.security(
-    syminfo.tickerid,
-    "D",
-    ta.atr(20)[1],
-    lookahead = barmerge.lookahead_on
-)
+float atr20 = if orpSymbolActive
+    request.security(
+        syminfo.tickerid,
+        "D",
+        ta.atr(20)[1],
+        lookahead = barmerge.lookahead_on
+    )
+else
+    float(na)
 
 // ============================================================================
 // 10. SESSION VWAP / MEAN
@@ -1090,7 +1123,7 @@ float sessionVWAP = (
 ) ? cumPV / cumW : na
 
 plot(
-    sessionVWAP,
+    orpSymbolActive ? sessionVWAP : na,
     "Session VWAP",
     color = color.orange,
     linewidth = 2,
@@ -1139,7 +1172,7 @@ if not hourly720
         orLow := na(orLow) ? low : math.min(orLow, low)
     if nativeOREnd720
         orReady := orExpectedBars > 0 and orBars == orExpectedBars
-else
+else if orpSymbolActive
     [orTimes720, orCloses720, orHighs720, orLows720] = request.security_lower_tf(syminfo.tickerid, "30", [time, time_close, high, low])
     // Conservatively publish OR at the containing hourly close (normally 10:30).
     // Missing intrabars never fall back to the full hourly high/low.
@@ -1201,7 +1234,7 @@ if inRTH and orReady and not na(orRange) and orRange > 0
     journalMaxDownORR := math.max(journalMaxDownORR, currentDownORR)
 
 plot(
-    orHigh,
+    orpSymbolActive ? orHigh : na,
     "OR High",
     color = color.rgb(30, 100, 220),
     linewidth = 2,
@@ -1209,7 +1242,7 @@ plot(
 )
 
 plot(
-    orLow,
+    orpSymbolActive ? orLow : na,
     "OR Low",
     color = color.rgb(30, 100, 220),
     linewidth = 2,
@@ -1221,7 +1254,7 @@ plot(
 
 
 // v7.14 persistent OR ladder. Values and first-known times are recorded once.
-// No viewport inputs enter activation. Each side grows; no close deletes a tier.
+// Build drawing history from the start of each on-screen session, including off-screen morning bars.
 type ORDay714
     int start
     int lastClose
@@ -1261,7 +1294,7 @@ if newRTH
     activeOR714 := na
 int orKnownTime720 = hourly720 ? time_close : time
 float orSeedPrice720 = hourly720 ? close : close[1]
-if showTargets and orEnd and orReady and orRange > 0
+if showTargets and marketDay7171 >= firstViewDate and time <= chart.right_visible_bar_time + chartBarMs719 and orEnd and orReady and orRange > 0
     activeOR714 := ORDay714.new(orKnownTime720, orKnownTime720, orHigh, orLow, array.new<int>(), array.new<int>())
     array.push(orDays714, activeOR714)
     // Seed at the OR lock using the PRECEDING completed close on historical and
@@ -1270,7 +1303,7 @@ if showTargets and orEnd and orReady and orRange > 0
     if visible710
         orRefDay714 := array.size(orDays714) - 1
         orRefPrice714 := orSeedPrice720
-if inRTH and not na(activeOR714) and barstate.isconfirmed
+if inRTH and not na(activeOR714) and barstate.isconfirmed and time <= chart.right_visible_bar_time + chartBarMs719
     activeOR714.lastClose := time_close
     f_or_grow714(activeOR714, close, time_close)
 if visible710 and inRTH and barstate.isconfirmed
@@ -1421,14 +1454,17 @@ float liveAboveVWAPFrac = liveBars > 0 ? float(liveAboveVWAPBars) / float(liveBa
 // 14. VIX
 // ============================================================================
 
-[vixRawClose, vixSourceTime] = request.security(
-    vixSymbol,
-    timeframe.period,
-    [close, time],
-    lookahead = barmerge.lookahead_off
-)
+[vixRawClose, vixSourceTime] = if orpSymbolActive
+    request.security(
+        vixSymbol,
+        timeframe.period,
+        [close, time],
+        lookahead = barmerge.lookahead_off
+    )
+else
+    [float(na), int(na)]
 
-bool vixCurrentDay = not na(vixSourceTime) and f_day_id7171(vixSourceTime) == marketDay7171
+bool vixCurrentDay = not na(vixSourceTime) and (vixSourceTime == time or f_day_id7171(vixSourceTime) == marketDay7171)
 float vixClose = vixCurrentDay ? vixRawClose : na
 var float vixOpen = na
 
@@ -1453,17 +1489,24 @@ float vixChange = (
 // 当前脚本只输出候选，不是实际SPXW权利金回测。
 // ============================================================================
 
-[ndRawO, ndRawH, ndRawL, ndRawC, ndRawV, ndSourceTime] = request.security(
-    ndPriceSymbol,
-    timeframe.period,
-    [open, high, low, close, volume, time],
-    lookahead = barmerge.lookahead_off
-)
+[ndRawO, ndRawH, ndRawL, ndRawC, ndRawV, ndSourceTime] = if orpSymbolActive
+    request.security(
+        ndPriceSymbol,
+        timeframe.period,
+        [open, high, low, close, volume, time],
+        lookahead = barmerge.lookahead_off
+    )
+else
+    [float(na), float(na), float(na), float(na), float(na), int(na)]
 
 f_source_rth_today(int sourceTime, int expectedDay) =>
-    bool sameDay = not na(sourceTime) and f_day_id7171(sourceTime) == expectedDay
-    int sourceM = not na(sourceTime) ? hour(sourceTime, marketTZ) * 60 + minute(sourceTime, marketTZ) : -1
-    sameDay and sourceM >= 570 and sourceM < 960
+    if na(sourceTime)
+        false
+    else if sourceTime == time
+        chartOpenM719 >= 570 and chartOpenM719 < 960
+    else
+        int sourceM = hour(sourceTime, marketTZ) * 60 + minute(sourceTime, marketTZ)
+        sourceM >= 570 and sourceM < 960 and f_day_id7171(sourceTime) == expectedDay
 
 bool ndSourceToday = f_source_rth_today(ndSourceTime, marketDay7171)
 float ndO = ndSourceToday ? ndRawO : na
@@ -1473,28 +1516,37 @@ float ndC = ndSourceToday ? ndRawC : na
 float ndV = ndSourceToday ? ndRawV : na
 
 // Same symbol/timeframe/merge settings; both values remain previous completed day.
-[ndPrevClose, ndATR20] = request.security(
-    ndPriceSymbol,
-    "D",
-    [close[1], ta.atr(20)[1]],
-    lookahead = barmerge.lookahead_on
-)
+[ndPrevClose, ndATR20] = if orpSymbolActive
+    request.security(
+        ndPriceSymbol,
+        "D",
+        [close[1], ta.atr(20)[1]],
+        lookahead = barmerge.lookahead_on
+    )
+else
+    [float(na), float(na)]
 
-[ndUupRawO, ndUupRawC, ndUupTime] = request.security(
-    nextDayUUPSymbol,
-    timeframe.period,
-    [open, close, time],
-    lookahead = barmerge.lookahead_off,
-    ignore_invalid_symbol = true
-)
+[ndUupRawO, ndUupRawC, ndUupTime] = if orpSymbolActive
+    request.security(
+        nextDayUUPSymbol,
+        timeframe.period,
+        [open, close, time],
+        lookahead = barmerge.lookahead_off,
+        ignore_invalid_symbol = true
+    )
+else
+    [float(na), float(na), int(na)]
 
-[ndTnxRawO, ndTnxRawC, ndTnxTime] = request.security(
-    nextDayTNXSymbol,
-    timeframe.period,
-    [open, close, time],
-    lookahead = barmerge.lookahead_off,
-    ignore_invalid_symbol = true
-)
+[ndTnxRawO, ndTnxRawC, ndTnxTime] = if orpSymbolActive
+    request.security(
+        nextDayTNXSymbol,
+        timeframe.period,
+        [open, close, time],
+        lookahead = barmerge.lookahead_off,
+        ignore_invalid_symbol = true
+    )
+else
+    [float(na), float(na), int(na)]
 
 bool ndUupToday = f_source_rth_today(ndUupTime, marketDay7171)
 bool ndTnxToday = f_source_rth_today(ndTnxTime, marketDay7171)
@@ -1656,7 +1708,7 @@ color ndSignalBG = color.rgb(100, 105, 115)
 if not enableNextDayModel
     ndSignal := "OFF"
 else if not inNextDayWindow
-    ndSignal := "15:30 ET后评估"
+    ndSignal := scheduledHalfDay and nextDayWindowSession == "1530-1600" ? "半日市｜无15:30模型" : "等待次日评估时段"
 else if not ndCommonDataReady
     ndSignal := na(vixClose) ? "VIX数据缺失｜不评估" : "SPY参考数据不足｜不评估"
     ndSignalBG := color.rgb(185, 145, 65)
@@ -1744,14 +1796,16 @@ if newRTH
     ndEodVIX1D := na
     ndEodSignalBG := color.rgb(220, 220, 225)
 
+bool ndScoreWindow = enableNextDayModel and inNextDayWindow
 if journalCloseBar and barstate.isconfirmed
     ndEodFrozen := true
     ndEodDay := dayKey
-    ndEodSignal := inNextDayWindow ? ndSignal : "提前收盘｜无15:30模型"
-    ndEodRoute := inNextDayWindow ? ndRoute : "SHORT_DAY"
-    ndEodCallMomoScore := ndMomoDataReady ? ndCallMomoScore : na
-    ndEodCallSnapScore := ndCommonDataReady ? ndCallSnapScore : na
-    ndEodPutScore := ndCommonDataReady and ndMacroDataReady ? ndPutScore : na
+    bool shortClose = scheduledHalfDay or (session.islastbar_regular and chartCloseM719 < 960)
+    ndEodSignal := not enableNextDayModel ? "OFF" : inNextDayWindow ? ndSignal : shortClose ? "提前收盘｜未到评估窗" : "收盘快照在评估窗外"
+    ndEodRoute := not enableNextDayModel ? "NONE" : inNextDayWindow ? ndRoute : shortClose ? "SHORT_DAY" : "NONE"
+    ndEodCallMomoScore := ndScoreWindow and ndMomoDataReady ? ndCallMomoScore : na
+    ndEodCallSnapScore := ndScoreWindow and ndCommonDataReady ? ndCallSnapScore : na
+    ndEodPutScore := ndScoreWindow and ndCommonDataReady and ndMacroDataReady ? ndPutScore : na
     ndEodVIX1D := ndVIX1DMovePct
     ndEodSignalBG := ndSignalBG
 
@@ -2307,7 +2361,7 @@ if topDiv
 
 // ============================================================================
 // 22B. COMPACT SHAPES — all loaded history; no per-signal label objects.
-// Same-bar geometry: candle -> diamond -> triangle; symmetric at tops and bottoms.
+// Price-relative and pane-edge modes share the same trigger bar and color.
 // ============================================================================
 bool drawTopProbe = showProbe and topProbe
 bool drawBottomProbe = showProbe and bottomProbe
@@ -2326,11 +2380,11 @@ float noteGap7102 = math.max(signalScale710, syminfo.mintick * 40.0) * 1.5 * not
 var array<int> boxBars7102 = array.new<int>()
 var array<float> boxLows7102 = array.new<float>()
 var array<float> boxHighs7102 = array.new<float>()
-if newRTH
+if wickLayout and newRTH
     array.clear(boxBars7102)
     array.clear(boxLows7102)
     array.clear(boxHighs7102)
-while array.size(boxBars7102) > 0
+while wickLayout and array.size(boxBars7102) > 0
     if bar_index - array.get(boxBars7102, 0) <= noteNearBars7102
         break
     array.shift(boxBars7102)
@@ -2376,15 +2430,13 @@ if anyBottomSignal
     bottomClusterSeq := bottomNear ? bottomClusterSeq + 1 : 0
     lastBottomSignalBar := bar_index
     bottomLane := bottomClusterSeq % 2
-float topDivY = high + nearGap710 + float(topLane) * signalScale710 * 0.10
-float bottomDivY = low - nearGap710 - float(bottomLane) * signalScale710 * 0.10
-float topProbeY = topDivY + (drawTopDiv ? stackStep710 : 0.0)
-float bottomProbeY = bottomDivY - (drawBottomDiv ? stackStep710 : 0.0)
-
-// v7.16: these four coordinates are final. Core symbols have priority over
-// secondary notes and NEVER enter the text-box clearance loop. Default maximum
-// candle-to-outer-symbol distance is 0.20 + 0.10 + 0.60 = 0.90 minute ATR.
-// Only new text boxes below use recent core edges as exclusion bounds.
+float wickCap = signalScale710 * 0.12
+float topAnchor = (wickLayout ? high : math.min(high, math.max(open, close) + wickCap)) + (wickLayout ? nearGap710 : wickCap) + float(topLane) * signalScale710 * 0.10
+float bottomAnchor = (wickLayout ? low : math.max(low, math.min(open, close) - wickCap)) - (wickLayout ? nearGap710 : wickCap) - float(bottomLane) * signalScale710 * 0.10
+float topDivY = topAnchor + (not wickLayout and not edgeProbe and drawTopProbe ? stackStep710 : 0.0)
+float bottomDivY = bottomAnchor - (not wickLayout and not edgeProbe and drawBottomProbe ? stackStep710 : 0.0)
+float topProbeY = topAnchor + (wickLayout and drawTopDiv ? stackStep710 : 0.0)
+float bottomProbeY = bottomAnchor - (wickLayout and drawBottomDiv ? stackStep710 : 0.0)
 
 // Rolling bounds are called every bar, not only when a sparse event occurs.
 // Current-session cap prevents prior-session bounds from leaking into a new day.
@@ -2393,13 +2445,13 @@ float coreTopEdge7102 = anyTopSignal ? math.max(drawTopDiv ? topDivY : high, dra
 float coreBottomEdge7102 = anyBottomSignal ? math.min(drawBottomDiv ? bottomDivY : low, drawBottomProbe ? bottomProbeY : low) - noteGap7102 * 0.5 : low
 max_bars_back(coreTopEdge7102, 13)
 max_bars_back(coreBottomEdge7102, 13)
-float recentTopEdge7102 = ta.highest(coreTopEdge7102, noteWindow7102)
-float recentBottomEdge7102 = ta.lowest(coreBottomEdge7102, noteWindow7102)
+float recentTopEdge7102 = wickLayout ? ta.highest(coreTopEdge7102, noteWindow7102) : na
+float recentBottomEdge7102 = wickLayout ? ta.lowest(coreBottomEdge7102, noteWindow7102) : na
 
-plotshape(drawTopProbe ? topProbeY : na, title="Top Probe", style=shape.triangledown, location=location.absolute, color=topProbeColor, text="T PROBE", textcolor=color.black, size=size.small)
-plotshape(drawBottomProbe ? bottomProbeY : na, title="Bottom Probe", style=shape.triangleup, location=location.absolute, color=bottomProbeColor, text="B PROBE", textcolor=color.black, size=size.small)
-plotshape(drawTopDiv ? topDivY : na, title="Top Divergence", style=shape.diamond, location=location.absolute, color=topDivColor710, text="TD", textcolor=color.black, size=size.small)
-plotshape(drawBottomDiv ? bottomDivY : na, title="Bottom Divergence", style=shape.diamond, location=location.absolute, color=bottomDivColor710, text="BD", textcolor=color.black, size=size.small)
+plotshape(orpSymbolActive and drawTopProbe ? (edgeProbe ? 1.0 : topProbeY) : na, title="Top Probe", style=shape.triangledown, location=edgeProbe ? location.top : location.absolute, color=topProbeColor, text="T PROBE", textcolor=color.black, size=size.small)
+plotshape(orpSymbolActive and drawBottomProbe ? (edgeProbe ? 1.0 : bottomProbeY) : na, title="Bottom Probe", style=shape.triangleup, location=edgeProbe ? location.bottom : location.absolute, color=bottomProbeColor, text="B PROBE", textcolor=color.black, size=size.small)
+plotshape(orpSymbolActive and drawTopDiv ? topDivY : na, title="Top Divergence", style=shape.diamond, location=location.absolute, color=topDivColor710, text="TD", textcolor=color.black, size=size.small)
+plotshape(orpSymbolActive and drawBottomDiv ? bottomDivY : na, title="Bottom Divergence", style=shape.diamond, location=location.absolute, color=bottomDivColor710, text="BD", textcolor=color.black, size=size.small)
 
 // ============================================================================
 // 22C. PROBE EFFECTIVENESS — v6.1
@@ -2627,7 +2679,7 @@ f_three_results(int c1, float p1, float r1, int c2, float p2, float r2, int c3, 
 // Numeric Probe evaluation still runs on every bar, unchanged.
 string tEffTextCurrent = ""
 string bEffTextCurrent = ""
-if barstate.islast or journalCloseBar
+if dashboardDate and (barstate.islast or journalCloseBar)
     string tEffTrend = f_eff_trend(tCls1, tCls2, tCls3, tRat1, tRat2, tRat3)
     string bEffTrend = f_eff_trend(bCls1, bCls2, bCls3, bRat1, bRat2, bRat3)
     string tEffRecent = f_three_results(tCls1, tPts1, tRat1, tCls2, tPts2, tRat2, tCls3, tPts3, tRat3)
@@ -3075,7 +3127,8 @@ float pmATR712 = ta.atr(14)
 float pmHigh20712 = ta.highest(high, f_bars719(20))
 float pmLow20712 = ta.lowest(low, f_bars719(20))
 var PositionManager712 pm712 = PositionManager712.new()
-pm712.update712(pmATR712[1], pmHigh20712[1], pmLow20712[1], pmHigh20712, pmLow20712)
+if orpSymbolActive
+    pm712.update712(pmATR712[1], pmHigh20712[1], pmLow20712[1], pmHigh20712, pmLow20712)
 // End v7.12 independent state.
 
 
@@ -3173,51 +3226,52 @@ if expansionLongConfirmNew
 if expansionShortConfirmNew
     expansionShortConfirmUsed := true
 
-if enableExpansionAlert and (not enableJournalAlert or not journalBackupOnly) and expansionSignalCode != 0
+if orpSymbolActive and enableExpansionAlert and (not enableJournalAlert or not journalBackupOnly) and expansionSignalCode != 0
     alert(str.format("ORRP73 EXPANSION|date={0}|ticker={1}|code={2}|dir1030={3}|liveDir={4}|ORacc={5}/{6}|fhATR={7}|ORH={8}|ORL={9}", dayKey, syminfo.ticker, expansionSignalCode, directionScore, liveDirectionScore, upAccept, downAccept, str.tostring(fhATRUsed,"#.00"), str.tostring(orHigh,format.mintick), str.tostring(orLow,format.mintick)), alert.freq_once_per_bar_close)
 
 string expansionNowText = "EXPAND等待"
 color expansionNowBG = color.rgb(235, 238, 242)
 
-if not enableExpansionGuard
-    expansionNowText := "EXPAND OFF"
-else if not expansionOneMinute
-    expansionNowText := "EXPAND支持1/5/15分钟图"
-    expansionNowBG := color.rgb(245, 205, 120)
-else if not inRTH
-    expansionNowText := "EXPAND等待RTH"
-else if not inExpansionWindow
-    expansionNowText := "EXPAND 10:30-15:30 ET"
-else if not expansionFrozenNeutral
-    expansionNowText := "10:30已强趋势｜交给FOLLOW"
-else if not expansionRoomOnly
-    expansionNowText := "中性但非ROOM｜不启用扩张保护"
-else if expansionLongConfirmActive
-    string flipTagL = expansionLongORFlip ? "｜OR FLIP" : ""
-    string vixTagL = expansionLongVIXSupport ? "｜VIX顺风" : ""
-    expansionNowText := str.format("EXPAND ↑ CONF｜实时{0}｜接受{1}K{2}{3}｜禁逆势空", (liveDirectionScore>0?"+"+str.tostring(liveDirectionScore):str.tostring(liveDirectionScore)), upAccept, flipTagL, vixTagL)
-    expansionNowBG := color.rgb(180, 225, 185)
-else if expansionShortConfirmActive
-    string flipTagS = expansionShortORFlip ? "｜OR FLIP" : ""
-    string vixTagS = expansionShortVIXSupport ? "｜VIX顺风" : ""
-    expansionNowText := str.format("EXPAND ↓ CONF｜实时{0}｜接受{1}K{2}{3}｜禁逆势多", (liveDirectionScore>0?"+"+str.tostring(liveDirectionScore):str.tostring(liveDirectionScore)), downAccept, flipTagS, vixTagS)
-    expansionNowBG := color.rgb(235, 185, 185)
-else if expansionLongWatchActive
-    string flipTagLW = expansionLongORFlip ? "｜OR FLIP" : ""
-    string vixTagLW = expansionLongVIXSupport ? "｜VIX顺风" : ""
-    expansionNowText := str.format("⚠ EXPAND ↑ WATCH｜实时{0}{1}{2}｜先别摸顶", (liveDirectionScore>0?"+"+str.tostring(liveDirectionScore):str.tostring(liveDirectionScore)), flipTagLW, vixTagLW)
-    expansionNowBG := color.rgb(245, 220, 150)
-else if expansionShortWatchActive
-    string flipTagSW = expansionShortORFlip ? "｜OR FLIP" : ""
-    string vixTagSW = expansionShortVIXSupport ? "｜VIX顺风" : ""
-    expansionNowText := str.format("⚠ EXPAND ↓ WATCH｜实时{0}{1}{2}｜先别抄底", (liveDirectionScore>0?"+"+str.tostring(liveDirectionScore):str.tostring(liveDirectionScore)), flipTagSW, vixTagSW)
-    expansionNowBG := color.rgb(245, 220, 150)
-else if expansionLongConfirmUsed and close <= orHigh
-    expansionNowText := "此前EXPAND↑已回OR｜扩张失效｜重新评估"
-else if expansionShortConfirmUsed and close >= orLow
-    expansionNowText := "此前EXPAND↓已回OR｜扩张失效｜重新评估"
-else
-    expansionNowText := str.format("中性+ROOM｜实时{0}｜等OR外强方向", (liveDirectionScore>0?"+"+str.tostring(liveDirectionScore):str.tostring(liveDirectionScore)))
+if orpSymbolActive and showDashboard and (marketDay7171 >= latestLoadedDate or barstate.islastconfirmedhistory or barstate.islast)
+    if not enableExpansionGuard
+        expansionNowText := "EXPAND OFF"
+    else if not expansionOneMinute
+        expansionNowText := "EXPAND支持1/5/15分钟图"
+        expansionNowBG := color.rgb(245, 205, 120)
+    else if not inRTH
+        expansionNowText := "EXPAND等待RTH"
+    else if not inExpansionWindow
+        expansionNowText := "EXPAND 10:30-15:30 ET"
+    else if not expansionFrozenNeutral
+        expansionNowText := "10:30已强趋势｜交给FOLLOW"
+    else if not expansionRoomOnly
+        expansionNowText := "中性但非ROOM｜不启用扩张保护"
+    else if expansionLongConfirmActive
+        string flipTagL = expansionLongORFlip ? "｜OR FLIP" : ""
+        string vixTagL = expansionLongVIXSupport ? "｜VIX顺风" : ""
+        expansionNowText := str.format("EXPAND ↑ CONF｜实时{0}｜接受{1}K{2}{3}｜禁逆势空", (liveDirectionScore>0?"+"+str.tostring(liveDirectionScore):str.tostring(liveDirectionScore)), upAccept, flipTagL, vixTagL)
+        expansionNowBG := color.rgb(180, 225, 185)
+    else if expansionShortConfirmActive
+        string flipTagS = expansionShortORFlip ? "｜OR FLIP" : ""
+        string vixTagS = expansionShortVIXSupport ? "｜VIX顺风" : ""
+        expansionNowText := str.format("EXPAND ↓ CONF｜实时{0}｜接受{1}K{2}{3}｜禁逆势多", (liveDirectionScore>0?"+"+str.tostring(liveDirectionScore):str.tostring(liveDirectionScore)), downAccept, flipTagS, vixTagS)
+        expansionNowBG := color.rgb(235, 185, 185)
+    else if expansionLongWatchActive
+        string flipTagLW = expansionLongORFlip ? "｜OR FLIP" : ""
+        string vixTagLW = expansionLongVIXSupport ? "｜VIX顺风" : ""
+        expansionNowText := str.format("⚠ EXPAND ↑ WATCH｜实时{0}{1}{2}｜先别摸顶", (liveDirectionScore>0?"+"+str.tostring(liveDirectionScore):str.tostring(liveDirectionScore)), flipTagLW, vixTagLW)
+        expansionNowBG := color.rgb(245, 220, 150)
+    else if expansionShortWatchActive
+        string flipTagSW = expansionShortORFlip ? "｜OR FLIP" : ""
+        string vixTagSW = expansionShortVIXSupport ? "｜VIX顺风" : ""
+        expansionNowText := str.format("⚠ EXPAND ↓ WATCH｜实时{0}{1}{2}｜先别抄底", (liveDirectionScore>0?"+"+str.tostring(liveDirectionScore):str.tostring(liveDirectionScore)), flipTagSW, vixTagSW)
+        expansionNowBG := color.rgb(245, 220, 150)
+    else if expansionLongConfirmUsed and close <= orHigh
+        expansionNowText := "此前EXPAND↑已回OR｜扩张失效｜重新评估"
+    else if expansionShortConfirmUsed and close >= orLow
+        expansionNowText := "此前EXPAND↓已回OR｜扩张失效｜重新评估"
+    else
+        expansionNowText := str.format("中性+ROOM｜实时{0}｜等OR外强方向", (liveDirectionScore>0?"+"+str.tostring(liveDirectionScore):str.tostring(liveDirectionScore)))
 
 // v7.7 MODULE: dashboard-only confirmed-state cache.
 // A new unclosed bar must not erase the previous confirmed warning. Each close
@@ -3445,7 +3499,7 @@ if followLongRawRetest
     if followLongSignal
         followLongTriggered := true
         journalFollowCount += 1
-        if enableFollowAlert and (not enableJournalAlert or not journalBackupOnly)
+        if orpSymbolActive and enableFollowAlert and (not enableJournalAlert or not journalBackupOnly)
             alert(str.format("ORRP73 FOLLOW CALL|date={0}|ticker={1}|dir1030={2}|liveDir={3}|extR={4}|ORH={5}", dayKey, syminfo.ticker, directionScore, liveDirectionScore, str.tostring(followLongExtR, "#.00"), str.tostring(orHigh, format.mintick)), alert.freq_once_per_bar_close)
 
 if followShortRawRetest
@@ -3458,7 +3512,7 @@ if followShortRawRetest
     if followShortSignal
         followShortTriggered := true
         journalFollowCount += 1
-        if enableFollowAlert and (not enableJournalAlert or not journalBackupOnly)
+        if orpSymbolActive and enableFollowAlert and (not enableJournalAlert or not journalBackupOnly)
             alert(str.format("ORRP73 FOLLOW PUT|date={0}|ticker={1}|dir1030={2}|liveDir={3}|extR={4}|ORL={5}", dayKey, syminfo.ticker, directionScore, liveDirectionScore, str.tostring(followShortExtR, "#.00"), str.tostring(orLow, format.mintick)), alert.freq_once_per_bar_close)
 
 // Dashboard状态：把ACCEPT / DEPART / RETEST阶段显式显示出来。
@@ -3746,6 +3800,8 @@ color powerNowBG = color.rgb(225, 230, 235)
 
 if not enablePowerHour
     powerNowText := "OFF"
+else if scheduledHalfDay
+    powerNowText := "13:00 ET收市｜无15:35尾盘模型"
 else if not powerOneMinute
     powerNowText := "30/60分钟不评估分钟级尾盘反转"
     powerNowBG := color.rgb(245, 205, 120)
@@ -3828,14 +3884,25 @@ f_note_join710(string a, string b) =>
 bool sparseEvent710 = (showFollowMarkers and (followLongSignal or followShortSignal)) or (showFollowRawMarkers and (followLongRawRetest or followShortRawRetest)) or (showExpansionMarkers and (expansionLongWatchNew or expansionShortWatchNew or expansionLongConfirmNew or expansionShortConfirmNew)) or (showNextDayMarker and (ndFinalPut or ndFinalCall))
 // Reserve the same collision envelope for native F/r and object-based notes.
 // This layout runs on all confirmed events, independent of the visible viewport.
+// The opening note uses lane zero. F/r and E/NEXT reserve the next lanes on this bar.
+f_compact_note(bool top, int lane) =>
+    float anchor = top ? (drawTopDiv ? topDivY : topAnchor) : (drawBottomDiv ? bottomDivY : bottomAnchor)
+    float gap = signalScale710 * (0.24 + 0.65 * lane * noteSpace7102 * noteFontScale7102)
+    top ? anchor + gap : anchor - gap
+
 f_place_note713(string note, bool top, color col, string detail, bool nativeShape) =>
-    int rows = array.size(str.split(note, "\n"))
-    float height = noteGap7102 * (1.1 + 0.85 * float(rows - 1))
-    float y = top ? math.max(high + nearGap710, recentTopEdge7102 + noteGap7102) : math.min(low - nearGap710, recentBottomEdge7102 - noteGap7102)
-    y += f_note_clearance7102(top ? y : y - height, top ? y + height : y, top, noteGap7102 * 0.5)
-    array.push(boxBars7102, bar_index)
-    array.push(boxLows7102, top ? y : y - height)
-    array.push(boxHighs7102, top ? y + height : y)
+    float y = na
+    if wickLayout
+        float height = noteGap7102 * (str.contains(note, "\n") ? 1.95 : 1.1)
+        y := top ? math.max(high + nearGap710, recentTopEdge7102 + noteGap7102) : math.min(low - nearGap710, recentBottomEdge7102 - noteGap7102)
+        y += f_note_clearance7102(top ? y : y - height, top ? y + height : y, top, noteGap7102 * 0.5)
+        array.push(boxBars7102, bar_index)
+        array.push(boxLows7102, top ? y : y - height)
+        array.push(boxHighs7102, top ? y + height : y)
+    else
+        bool hasOpening = top ? openingDown711 : openingUp711
+        bool hasFollow = top ? (showFollowMarkers and followShortSignal or showFollowRawMarkers and followShortRawRetest) : (showFollowMarkers and followLongSignal or showFollowRawMarkers and followLongRawRetest)
+        y := f_compact_note(top, (hasOpening ? 1 : 0) + (not nativeShape and hasFollow ? 1 : 0))
     if not nativeShape and visible710
         f_draw_note711(y, note, col, top, detail)
     y
@@ -3845,14 +3912,10 @@ f_collect_notes7103() =>
     float fastBottomY = na
     if barstate.isconfirmed and sparseEvent710
         // Formal F takes precedence over its same-bar RAW diagnostic only when shown.
-        if showFollowMarkers and followShortSignal
-            fastTopY := f_place_note713("F PUT", true, color.rgb(198,40,40), "", true)
-        else if showFollowRawMarkers and followShortRawRetest
-            fastTopY := f_place_note713("rP", true, color.rgb(198,40,40), "", true)
-        if showFollowMarkers and followLongSignal
-            fastBottomY := f_place_note713("F CALL", false, color.rgb(22,130,74), "", true)
-        else if showFollowRawMarkers and followLongRawRetest
-            fastBottomY := f_place_note713("rC", false, color.rgb(22,130,74), "", true)
+        if showFollowMarkers and followShortSignal or showFollowRawMarkers and followShortRawRetest
+            fastTopY := f_place_note713("", true, color.rgb(198,40,40), "", true)
+        if showFollowMarkers and followLongSignal or showFollowRawMarkers and followLongRawRetest
+            fastBottomY := f_place_note713("", false, color.rgb(22,130,74), "", true)
         string topNote710 = ""
         string bottomNote710 = ""
         if showExpansionMarkers and (expansionShortWatchNew or expansionShortConfirmNew)
@@ -3864,9 +3927,9 @@ f_collect_notes7103() =>
         if showNextDayMarker and ndFinalCall
             bottomNote710 := f_note_join710(bottomNote710, ndFinalCallA ? "NEXT CALL A" : "NEXT CALL B")
         string tip711 = "本根收盘已知。E↑/E↓为原扩张观察或确认；NEXT为收盘次日候选。均不代表自动入场或已经知道后续方向。"
-        if topNote710 != ""
+        if topNote710 != "" and (wickLayout or visible710)
             f_place_note713(topNote710, true, color.rgb(198,40,40), tip711, false)
-        if bottomNote710 != ""
+        if bottomNote710 != "" and (wickLayout or visible710)
             f_place_note713(bottomNote710, false, color.rgb(22,130,74), tip711, false)
     [fastTopY, fastBottomY]
 
@@ -3874,27 +3937,28 @@ f_collect_notes7103() =>
 // Opening labels bypass long-lived box lanes: no old event can push them offscreen.
 // Reserve their small envelope so later E/NEXT/F/r layouts can still avoid them.
 f_draw_opening717() =>
-    if barstate.isconfirmed and (openingUp711 or openingDown711)
+    if (visible710 or wickLayout) and barstate.isconfirmed and (openingUp711 or openingDown711)
         bool top = openingDown711
         float gap = signalScale710 * 0.30
         float edge = top ? math.max(high, math.max(drawTopDiv ? topDivY : high, drawTopProbe ? topProbeY : high)) : math.min(low, math.min(drawBottomDiv ? bottomDivY : low, drawBottomProbe ? bottomProbeY : low))
-        float y = top ? edge + gap : edge - gap
+        float y = wickLayout ? (top ? edge + gap : edge - gap) : f_compact_note(top, 0)
         int grade = top ? opening717.downClass : opening717.upClass
         string name = (top ? "O↓" : "O↑") + (grade == 2 ? "远" : grade == 0 ? "?" : "")
         color col = grade != 1 ? color.rgb(94,105,120) : top ? color.rgb(105,70,165) : color.rgb(35,105,180)
-        array.push(boxBars7102, bar_index)
-        array.push(boxLows7102, top ? y : y - noteGap7102 * 1.1)
-        array.push(boxHighs7102, top ? y + noteGap7102 * 1.1 : y)
+        if wickLayout
+            array.push(boxBars7102, bar_index)
+            array.push(boxLows7102, top ? y : y - noteGap7102 * 1.1)
+            array.push(boxHighs7102, top ? y + noteGap7102 * 1.1 : y)
         if visible710
             f_draw_note711(y, name, col, top, f_opening_detail717(opening717))
     0
 f_draw_opening717()
 [fastTopY713, fastBottomY713] = f_collect_notes7103()
 // Four native plots replace four graphical OR-price plots, with constant colors.
-plotshape(showFollowMarkers and followShortSignal ? fastTopY713 : na, title="FOLLOW PUT", style=shape.labeldown, location=location.absolute, color=color.rgb(198,40,40), text="F PUT", textcolor=color.white, size=size.normal)
-plotshape(showFollowMarkers and followLongSignal ? fastBottomY713 : na, title="FOLLOW CALL", style=shape.labelup, location=location.absolute, color=color.rgb(22,130,74), text="F CALL", textcolor=color.white, size=size.normal)
-plotshape(showFollowRawMarkers and followShortRawRetest and not (showFollowMarkers and followShortSignal) ? fastTopY713 : na, title="RAW PUT retest", style=shape.labeldown, location=location.absolute, color=color.rgb(198,40,40), text="rP", textcolor=color.white, size=size.normal)
-plotshape(showFollowRawMarkers and followLongRawRetest and not (showFollowMarkers and followLongSignal) ? fastBottomY713 : na, title="RAW CALL retest", style=shape.labelup, location=location.absolute, color=color.rgb(22,130,74), text="rC", textcolor=color.white, size=size.normal)
+plotshape(orpSymbolActive and showFollowMarkers and followShortSignal ? fastTopY713 : na, title="FOLLOW PUT", style=shape.labeldown, location=location.absolute, color=color.rgb(198,40,40), text="F PUT", textcolor=color.white, size=size.normal)
+plotshape(orpSymbolActive and showFollowMarkers and followLongSignal ? fastBottomY713 : na, title="FOLLOW CALL", style=shape.labelup, location=location.absolute, color=color.rgb(22,130,74), text="F CALL", textcolor=color.white, size=size.normal)
+plotshape(orpSymbolActive and showFollowRawMarkers and followShortRawRetest and not (showFollowMarkers and followShortSignal) ? fastTopY713 : na, title="RAW PUT retest", style=shape.labeldown, location=location.absolute, color=color.rgb(198,40,40), text="rP", textcolor=color.white, size=size.normal)
+plotshape(orpSymbolActive and showFollowRawMarkers and followLongRawRetest and not (showFollowMarkers and followLongSignal) ? fastBottomY713 : na, title="RAW CALL retest", style=shape.labelup, location=location.absolute, color=color.rgb(22,130,74), text="rC", textcolor=color.white, size=size.normal)
 
 // Cache numbers, format the optional panel only on the final chart bar.
 var int riskTime710 = na
@@ -3906,11 +3970,12 @@ if riskPanel710 and visible710 and barstate.isconfirmed and inRTH
     riskState710 := bear710 ? -1 : bull710 ? 1 : 0
     riskReady710 := priceReady710
     riskVixMissing710 := useVIX and na(vixChange)
-var table riskTable710 = table.new(position.bottom_right, 1, 1)
-if barstate.islast and riskPanel710
+var string riskAnchor = showDashboard and (dashAnchor == position.bottom_right or dashAnchor == position.bottom_left) ? position.middle_right : position.bottom_right
+var table riskTable710 = orpSymbolActive and riskPanel710 ? table.new(riskAnchor, 1, 1) : na
+if orpSymbolActive and barstate.islast and riskPanel710
     string riskText710 = na(riskTime710) ? "等待可见已收盘RTH K" : str.format_time(riskTime710, "MM-dd HH:mm", marketTZ) + " ET｜" + (not riskReady710 ? "等完整OR" : riskState710 < 0 ? "空方延续｜橙色B谨慎" : riskState710 > 0 ? "多方延续｜橙色T谨慎" : "未达延续警戒") + (riskVixMissing710 ? "｜缺VIX" : "")
     table.cell(riskTable710, 0, 0, riskText710, bgcolor=color.rgb(240, 243, 247), text_color=color.black, text_size=size.small)
-if riskAlert710 and barstate.isconfirmed and ((bear710 and (bottomDiv or bottomProbe)) or (bull710 and (topDiv or topProbe))) and (not enableJournalAlert or not journalBackupOnly)
+if orpSymbolActive and riskAlert710 and barstate.isconfirmed and ((bear710 and (bottomDiv or bottomProbe)) or (bull710 and (topDiv or topProbe))) and (not enableJournalAlert or not journalBackupOnly)
     alert("ORRP710 逆实时观察|" + syminfo.ticker + "|" + str.format_time(time_close, "yyyy-MM-dd HH:mm", marketTZ) + " ET|" + (bear710 ? "BD/B逆实时偏空结构" : "TD/T逆实时偏多结构") + (useVIX and na(vixChange) ? "|缺VIX" : ""), alert.freq_once_per_bar_close)
 // End v7.10 sparse text and risk context.
 
@@ -3920,29 +3985,28 @@ var map<string,string> auditTopSummary711 = map.new<string,string>()
 var map<string,string> auditBottomSummary711 = map.new<string,string>()
 var map<string,string> auditTopDetail711 = map.new<string,string>()
 var map<string,string> auditBottomDetail711 = map.new<string,string>()
-var map<string,string> openingHistory711 = map.new<string,string>()
-var map<string,string> openingDetail717 = map.new<string,string>()
-// Store value snapshots only through the visible right edge. Later opening bars
-// cannot rewrite the early state used when panning/replaying an earlier minute.
-// At most 30 brief writes/day; expensive tooltips only for the final usable snapshot.
-if openingWatch711 and inRTH and barstate.isconfirmed and priceBarMinute < 600 and time <= chart.right_visible_bar_time
-    openingHistory711.put(dayKey, f_opening_brief717(opening717))
-    if barCloseM == 600 or time == chart.right_visible_bar_time or barstate.islastconfirmedhistory or barstate.islast
-        openingDetail717.put(dayKey, f_opening_detail717(opening717))
-if journalCloseBar
+var map<string,Opening717> openingSnapshots = map.new<string,Opening717>()
+// Copy the last eligible state so bars to the right cannot mutate the historical view.
+if dashboardDate and openingWatch711 and inRTH and barstate.isconfirmed and priceBarMinute < 600 and time <= chart.right_visible_bar_time
+    openingSnapshots.put(dayKey, opening717.copy())
+if dashboardDate and journalCloseBar
     auditTopSummary711.put(dayKey, tAudit711.summary711())
     auditBottomSummary711.put(dayKey, bAudit711.summary711())
     auditTopDetail711.put(dayKey, tAudit711.tooltip711())
     auditBottomDetail711.put(dayKey, bAudit711.tooltip711())
-if observeAlert711 and barstate.isconfirmed and eventMask711 != 0 and (not enableJournalAlert or not journalBackupOnly)
+if orpSymbolActive and observeAlert711 and barstate.isconfirmed and eventMask711 != 0 and (not enableJournalAlert or not journalBackupOnly)
     alert("ORRP717 OBSERVATION|" + syminfo.ticker + "|" + str.format_time(time_close,"yyyy-MM-dd HH:mm",marketTZ) + " ET|mask=" + str.tostring(eventMask711) + "|1=Oup,2=Odown,4=Tx,8=Bx|O_class=" + (openingUp711 or openingDown711 ? str.tostring(opening717.distanceClass) : "na") + "|0=unavailable,1=within_distance,2=far|O_wait=" + str.tostring(openingWait711) + "|NOT_ENTRY_PERMISSION",alert.freq_once_per_bar_close)
 
 // 23. DAILY HISTORY DATABASE
 // ============================================================================
 
-// 这些数组保存本次计算覆盖的所有日期，不按月份清空；不是磁盘/云端永久数据库。
+// Journal coverage spans all loaded sessions. Rich dashboard records are display-only.
 var array<string> recDay = array.new<string>(0)
-var array<bool> recEOD = array.new<bool>(0)
+var int loadedDayCount = 0
+var int loadedEODCount = 0
+var string loadedFirstDay = "—"
+var string loadedLastDay = "—"
+var string lastEODDay = ""
 type OrpDailyRecord
     bool recVIXReady = false
     int recEarly1000 = na
@@ -3994,147 +4058,104 @@ type OrpDailyRecord
     float recMaxDownORR = 0.0
 
 var array<OrpDailyRecord> dayRecords = array.new<OrpDailyRecord>()
-
-if newRTH
-
-    int existingDay = array.indexof(
-            recDay,
-            dayKey
-        )
-
-    if existingDay == -1
-
+var OrpDailyRecord currentRecord = na
+if newMarketDate
+    currentRecord := na
+if newRTH and dayKey != loadedLastDay
+    loadedDayCount += 1
+    if loadedDayCount == 1
+        loadedFirstDay := dayKey
+    loadedLastDay := dayKey
+    if dashboardDate
+        currentRecord := OrpDailyRecord.new()
         array.push(recDay, dayKey)
-        array.push(recEOD, false)
-        array.push(dayRecords, OrpDailyRecord.new())
+        array.push(dayRecords, currentRecord)
+if journalCloseBar and dayKey == loadedLastDay and dayKey != lastEODDay
+    loadedEODCount += 1
+    lastEODDay := dayKey
 
 // v7.7 MODULE: write each event when it is first known, never backfill at EOD.
-if fhEnd and fhFrozen and priceStructureSessionOK
-    int idxPrice = array.indexof(recDay, dayKey)
-    if idxPrice >= 0
-        OrpDailyRecord dayRecord = array.get(dayRecords, idxPrice)
-        dayRecord.recPriceCode := priceStructureCode
-        dayRecord.recPriceScore := priceStructureScore
-        dayRecord.recPriceAbove15 := priceStructureAbove15
-        dayRecord.recPriceBelow15 := priceStructureBelow15
-        dayRecord.recPriceClose := priceStructureClose
-        dayRecord.recPriceVWAP := priceStructureVWAP
-        dayRecord.recPriceBars := priceStructureBars
-if expansionLongConfirmNew or expansionShortConfirmNew
-    int idxExpansion = array.indexof(recDay, dayKey)
-    if idxExpansion >= 0
-        OrpDailyRecord dayRecord = array.get(dayRecords, idxExpansion)
-        dayRecord.recExpansionLongTime := expansionLongFirstTime
-        dayRecord.recExpansionShortTime := expansionShortFirstTime
+if not na(currentRecord) and fhEnd and fhFrozen and priceStructureSessionOK
+    currentRecord.recPriceCode := priceStructureCode
+    currentRecord.recPriceScore := priceStructureScore
+    currentRecord.recPriceAbove15 := priceStructureAbove15
+    currentRecord.recPriceBelow15 := priceStructureBelow15
+    currentRecord.recPriceClose := priceStructureClose
+    currentRecord.recPriceVWAP := priceStructureVWAP
+    currentRecord.recPriceBars := priceStructureBars
+if not na(currentRecord) and (expansionLongConfirmNew or expansionShortConfirmNew)
+    currentRecord.recExpansionLongTime := expansionLongFirstTime
+    currentRecord.recExpansionShortTime := expansionShortFirstTime
 // End v7.7 event-time history.
 
 // Save the snapshots on their own confirmed minute; never fill them from EOD.
-if earlyCapture1000 or earlyCapture1015
-    int idxEarly = array.indexof(recDay, dayKey)
-    if idxEarly >= 0
-        OrpDailyRecord dayRecord = array.get(dayRecords, idxEarly)
-        if earlyCapture1000
-            dayRecord.recEarly1000 := earlyCode1000
-            dayRecord.recEarlyDetail1000 := earlyDetail1000
-        if earlyCapture1015
-            dayRecord.recEarly1015 := earlyCode1015
-            dayRecord.recEarlyDetail1015 := earlyDetail1015
+if not na(currentRecord) and (earlyCapture1000 or earlyCapture1015)
+    if earlyCapture1000
+        currentRecord.recEarly1000 := earlyCode1000
+        currentRecord.recEarlyDetail1000 := earlyDetail1000
+    if earlyCapture1015
+        currentRecord.recEarly1015 := earlyCode1015
+        currentRecord.recEarlyDetail1015 := earlyDetail1015
 
 // v7.16.1: only a complete OR may enter the finalized historical snapshot.
-if orEnd and orReady
+if not na(currentRecord) and orEnd and orReady
+    currentRecord.recORH := orHigh
 
-    int idxOR = array.indexof(
-            recDay,
-            dayKey
-        )
+    currentRecord.recORL := orLow
 
-    if idxOR >= 0
-        OrpDailyRecord dayRecord = array.get(dayRecords, idxOR)
-        dayRecord.recORH := orHigh
+if not na(currentRecord) and fhEnd and fhFrozen
 
-        dayRecord.recORL := orLow
+    currentRecord.recScore := directionScore
 
-if fhEnd and fhFrozen
+    currentRecord.recRange := rangeRegime
 
-    int idxFH = array.indexof(
-            recDay,
-            dayKey
-        )
+    // 记录 10:30 ET 冻结瞬间的当前连续接受，而不是第一小时最大值。
+    currentRecord.recUpSnap := upAccept
+    currentRecord.recDownSnap := downAccept
 
-    if idxFH >= 0
-        OrpDailyRecord dayRecord = array.get(dayRecords, idxFH)
+    currentRecord.recMoveScore := scoreMove
+    currentRecord.recCLVScore := scoreCLV
+    currentRecord.recVWAPScore := scoreVWAP
+    currentRecord.recORScore := scoreOR
+    currentRecord.recVIXScore := scoreVIX
+    currentRecord.recVIXReady := fhVIXReady
+    currentRecord.recFHATRUsed := fhATRUsed
 
-        dayRecord.recScore := directionScore
+if not na(currentRecord) and bottomProbe
 
-        dayRecord.recRange := rangeRegime
+    int oldB = currentRecord.recBCount
 
-        // 记录 10:30 ET 冻结瞬间的当前连续接受，而不是第一小时最大值。
-        dayRecord.recUpSnap := upAccept
-        dayRecord.recDownSnap := downAccept
+    currentRecord.recBCount := oldB + 1
 
-        dayRecord.recMoveScore := scoreMove
-        dayRecord.recCLVScore := scoreCLV
-        dayRecord.recVWAPScore := scoreVWAP
-        dayRecord.recORScore := scoreOR
-        dayRecord.recVIXScore := scoreVIX
-        dayRecord.recVIXReady := fhVIXReady
-        dayRecord.recFHATRUsed := fhATRUsed
+if not na(currentRecord) and topProbe
 
-if bottomProbe
+    int oldT = currentRecord.recTCount
 
-    int idxB = array.indexof(
-            recDay,
-            dayKey
-        )
-
-    if idxB >= 0
-        OrpDailyRecord dayRecord = array.get(dayRecords, idxB)
-
-        int oldB = dayRecord.recBCount
-
-        dayRecord.recBCount := oldB + 1
-
-if topProbe
-
-    int idxT = array.indexof(
-            recDay,
-            dayKey
-        )
-
-    if idxT >= 0
-        OrpDailyRecord dayRecord = array.get(dayRecords, idxT)
-
-        int oldT = dayRecord.recTCount
-
-        dayRecord.recTCount := oldT + 1
+    currentRecord.recTCount := oldT + 1
 
 // 保存次日大单边模型的每日15:59 ET快照，供历史Dashboard跟随日期显示。
 // v5.9 沿用已确认的EOD冻结值，保证历史/实时/收盘后三种状态完全一致。
-if journalCloseBar and barstate.isconfirmed
-    int idxND = array.indexof(recDay, dayKey)
-    if idxND >= 0
-        OrpDailyRecord dayRecord = array.get(dayRecords, idxND)
-        array.set(recEOD, idxND, true)
-        dayRecord.recNextSignal := ndEodSignal
-        dayRecord.recNextRoute := ndEodRoute
-        dayRecord.recNextCallMomoScore := ndEodCallMomoScore
-        dayRecord.recNextCallSnapScore := ndEodCallSnapScore
-        dayRecord.recNextPutScore := ndEodPutScore
-        dayRecord.recNextVIX1D := ndEodVIX1D
-        dayRecord.recTEffText := tEffTextCurrent
-        dayRecord.recBEffText := bEffTextCurrent
-        dayRecord.recAbsorptionText := absorptionTextCurrent
-        dayRecord.recTStrong := tStrongCount
-        dayRecord.recTWeak := tWeakCount
-        dayRecord.recTFail := tFailCount
-        dayRecord.recBStrong := bStrongCount
-        dayRecord.recBWeak := bWeakCount
-        dayRecord.recBFail := bFailCount
-        dayRecord.recPowerText := powerDayBest == "—" ? str.format("{0}｜NO A类", powerHeatText) : powerDayBest
-        dayRecord.recPowerCode := powerDayCode
-        dayRecord.recFollowCount := journalFollowCount
-        dayRecord.recMaxUpORR := journalMaxUpORR
-        dayRecord.recMaxDownORR := journalMaxDownORR
+if not na(currentRecord) and journalCloseBar and barstate.isconfirmed
+    currentRecord.recNextSignal := ndEodSignal
+    currentRecord.recNextRoute := ndEodRoute
+    currentRecord.recNextCallMomoScore := ndEodCallMomoScore
+    currentRecord.recNextCallSnapScore := ndEodCallSnapScore
+    currentRecord.recNextPutScore := ndEodPutScore
+    currentRecord.recNextVIX1D := ndEodVIX1D
+    currentRecord.recTEffText := tEffTextCurrent
+    currentRecord.recBEffText := bEffTextCurrent
+    currentRecord.recAbsorptionText := absorptionTextCurrent
+    currentRecord.recTStrong := tStrongCount
+    currentRecord.recTWeak := tWeakCount
+    currentRecord.recTFail := tFailCount
+    currentRecord.recBStrong := bStrongCount
+    currentRecord.recBWeak := bWeakCount
+    currentRecord.recBFail := bFailCount
+    currentRecord.recPowerText := scheduledHalfDay ? powerNowText : powerDayBest == "—" ? str.format("{0}｜NO A类", powerHeatText) : powerDayBest
+    currentRecord.recPowerCode := scheduledHalfDay ? na : powerDayCode
+    currentRecord.recFollowCount := journalFollowCount
+    currentRecord.recMaxUpORR := journalMaxUpORR
+    currentRecord.recMaxDownORR := journalMaxDownORR
 
 // ============================================================================
 // 23B. ALL-LOADED-HISTORY JOURNAL EXPORT — v7.4
@@ -4183,38 +4204,38 @@ float journalDirectionFollowPct = (
 
 float journalVIXChangePct = not na(vixChange) ? vixChange * 100.0 : na
 
-plot(enableJournalExport and inRTH ? float(liveDirectionScore) : na, "J_LiveDirection", display = display.data_window)
-plot(enableJournalExport and journalRegimeReady ? float(directionScore) : na, "J_Direction1030", display = display.data_window)
-plot(enableJournalExport and journalRegimeReady ? journalRangeCode : na, "J_RangeCode", display = display.data_window)
-plot(enableJournalExport and journalRegimeReady ? journalContinuationCode : na, "J_ContinuationCode", display = display.data_window)
-plot(enableJournalExport and journalRegimeReady ? fhATRUsed : na, "J_FH_ATR_Used", display = display.data_window)
-plot(enableJournalExport and inRTH ? journalLiveDayATRUsed : na, "J_Day_ATR_Used", display = display.data_window)
-plot(enableJournalExport and journalRegimeReady ? journalPost1030RetPct : na, "J_Post1030_ReturnPct", display = display.data_window)
-plot(enableJournalExport and inRTH ? journalVIXChangePct : na, "J_VIX_ChangePct", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and inRTH ? float(liveDirectionScore) : na, "J_LiveDirection", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalRegimeReady ? float(directionScore) : na, "J_Direction1030", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalRegimeReady ? journalRangeCode : na, "J_RangeCode", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalRegimeReady ? journalContinuationCode : na, "J_ContinuationCode", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalRegimeReady ? fhATRUsed : na, "J_FH_ATR_Used", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and inRTH ? journalLiveDayATRUsed : na, "J_Day_ATR_Used", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalRegimeReady ? journalPost1030RetPct : na, "J_Post1030_ReturnPct", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and inRTH ? journalVIXChangePct : na, "J_VIX_ChangePct", display = display.data_window)
 // v7.0 FOLLOW逐分钟触发列：+1=CALL, -1=PUT；非触发分钟留空，方便与IBKR成交时间直接JOIN。
-plot(enableJournalExport and inRTH and followSignalCode != 0 ? float(followSignalCode) : na, "J_FollowSignal", display = display.data_window)
-plot(enableJournalExport and inRTH and expansionSignalCode != 0 ? float(expansionSignalCode) : na, "J_ExpansionSignal", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? 1.0 : na, "J_EOD_FLAG", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and inRTH and followSignalCode != 0 ? float(followSignalCode) : na, "J_FollowSignal", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and inRTH and expansionSignalCode != 0 ? float(expansionSignalCode) : na, "J_ExpansionSignal", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? 1.0 : na, "J_EOD_FLAG", display = display.data_window)
 // v7.0 OR扩展EOD摘要：0.50=触及总跨度1.5×OR；1.00=触及总跨度2.0×OR。
-plot(enableJournalExport and journalCloseBar ? journalMaxUpORR : na, "J_EOD_MaxUp_OR_R", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? journalMaxDownORR : na, "J_EOD_MaxDown_OR_R", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? float(journalBProbeCount) : na, "J_EOD_B_Probe_Count", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? float(journalTProbeCount) : na, "J_EOD_T_Probe_Count", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? float(journalBDCount) : na, "J_EOD_BD_Count", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? float(journalTDCount) : na, "J_EOD_TD_Count", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? journalMaxUpORR : na, "J_EOD_MaxUp_OR_R", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? journalMaxDownORR : na, "J_EOD_MaxDown_OR_R", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? float(journalBProbeCount) : na, "J_EOD_B_Probe_Count", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? float(journalTProbeCount) : na, "J_EOD_T_Probe_Count", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? float(journalBDCount) : na, "J_EOD_BD_Count", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? float(journalTDCount) : na, "J_EOD_TD_Count", display = display.data_window)
 // v6.0 Probe Effectiveness导出。
-plot(enableJournalExport and journalCloseBar ? float(tStrongCount) : na, "J_EOD_TProbe_Strong", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? float(tWeakCount) : na, "J_EOD_TProbe_Weak", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? float(tFailCount) : na, "J_EOD_TProbe_Fail", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? float(bStrongCount) : na, "J_EOD_BProbe_Strong", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? float(bWeakCount) : na, "J_EOD_BProbe_Weak", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? float(bFailCount) : na, "J_EOD_BProbe_Fail", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? (shortAbsorption ? 1.0 : 0.0) : na, "J_EOD_ShortAbsorption", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? (longAbsorption ? 1.0 : 0.0) : na, "J_EOD_LongAbsorption", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? float(tStrongCount) : na, "J_EOD_TProbe_Strong", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? float(tWeakCount) : na, "J_EOD_TProbe_Weak", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? float(tFailCount) : na, "J_EOD_TProbe_Fail", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? float(bStrongCount) : na, "J_EOD_BProbe_Strong", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? float(bWeakCount) : na, "J_EOD_BProbe_Weak", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? float(bFailCount) : na, "J_EOD_BProbe_Fail", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? (shortAbsorption ? 1.0 : 0.0) : na, "J_EOD_ShortAbsorption", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? (longAbsorption ? 1.0 : 0.0) : na, "J_EOD_LongAbsorption", display = display.data_window)
 // v7.0：为了守住TradingView plot预算，移除两个“最后一次Probe MFE_ATR”导出列。
  // 月度判断改用更稳定的 Strong/Weak/Fail累计；若要逐笔MFE/MAE，可用原始1m CSV按Probe时间重算。
-plot(enableJournalExport and journalCloseBar ? float(powerDayCode) : na, "J_PH_SignalCode", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? powerDayTriggerMovePct * 100.0 : na, "J_PH_Trigger15mRetPct", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar and not scheduledHalfDay ? float(powerDayCode) : na, "J_PH_SignalCode", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? powerDayTriggerMovePct * 100.0 : na, "J_PH_Trigger15mRetPct", display = display.data_window)
 // v6.0 次日大单边模型导出列（沿用v5.9两年样本校准）。
 // SignalCode: 2=CALL-MOMO(B), 1=CALL-SNAP(A), -1=PUT-MACRO(A-), 9=异常冲突, 0=已评估但无正式信号，na=数据不足/未评估。
 // v5.9中PUT-MACRO与MOMO重叠时，导出按PUT(-1)记录。
@@ -4226,21 +4247,21 @@ float ndSignalCode = (
      ndFinalCallB ? 2.0 : 0.0)
 )
 
-plot(enableJournalExport and journalCloseBar and ndMomoDataReady ? float(ndCallMomoScore) : na, "J_ND_CallMomoScore", display = display.data_window)
-plot(enableJournalExport and journalCloseBar and ndCommonDataReady ? float(ndCallSnapScore) : na, "J_ND_CallSnapScore", display = display.data_window)
-plot(enableJournalExport and journalCloseBar and ndCommonDataReady and ndMacroDataReady ? float(ndPutScore) : na, "J_ND_PutScore", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? ndSignalCode : na, "J_ND_SignalCode", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? ndVIX1DMovePct : na, "J_ND_VIX_1D_MovePct", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? ndCloseRetPrev * 100.0 : na, "J_ND_SPY_CloseRetPrevPct", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? ndCloseVWAP * 100.0 : na, "J_ND_SPY_CloseVsVWAPPct", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? ndRangeATR : na, "J_ND_SPY_RangeATR", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? ndCLV : na, "J_ND_SPY_CLV", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? ndUupRet * 100.0 : na, "J_ND_UUP_RTHRetPct", display = display.data_window)
-plot(enableJournalExport and journalCloseBar ? ndTnxRet * 100.0 : na, "J_ND_TNX_RTHRetPct", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? float(ndEodCallMomoScore) : na, "J_ND_CallMomoScore", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? float(ndEodCallSnapScore) : na, "J_ND_CallSnapScore", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? float(ndEodPutScore) : na, "J_ND_PutScore", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? ndSignalCode : na, "J_ND_SignalCode", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? ndVIX1DMovePct : na, "J_ND_VIX_1D_MovePct", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? ndCloseRetPrev * 100.0 : na, "J_ND_SPY_CloseRetPrevPct", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? ndCloseVWAP * 100.0 : na, "J_ND_SPY_CloseVsVWAPPct", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? ndRangeATR : na, "J_ND_SPY_RangeATR", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? ndCLV : na, "J_ND_SPY_CLV", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? ndUupRet * 100.0 : na, "J_ND_UUP_RTHRetPct", display = display.data_window)
+plot(orpSymbolActive and enableJournalExport and journalCloseBar ? ndTnxRet * 100.0 : na, "J_ND_TNX_RTHRetPct", display = display.data_window)
 
 // ============================================================================
 // v7.11 extra export. Bitmask permits simultaneous events: 1=Oup,2=Odown,4=Tx,8=Bx.
-plot(enableJournalExport and inRTH and eventMask711 != 0 ? float(eventMask711) : na, "J_711_EventMask", display=display.data_window)
+plot(orpSymbolActive and enableJournalExport and inRTH and eventMask711 != 0 ? float(eventMask711) : na, "J_711_EventMask", display=display.data_window)
 
 // 24. VISIBLE DAY DETECTION
 // 当前屏幕哪个RTH交易日K最多，就显示哪天。
@@ -4282,7 +4303,7 @@ bool inVisibleWindow = (
 // Reuse the current visible-day index. Arrays are append-only during this run.
 var string visibleCachedDay7171 = ""
 var int visibleCachedIndex7171 = -1
-if inVisibleWindow
+if showDashboard and inVisibleWindow
 
     int visibleIndex = visibleCachedDay7171 == dayKey ? visibleCachedIndex7171 : array.indexof(visibleDays, dayKey)
 
@@ -4377,7 +4398,7 @@ f_playbook(int score, string rr, float atrUsed) =>
 
 // ============================================================================
 // 31. VISIBLE LEVEL NAME LABELS
-// 这些标签跟随右上角Dashboard选中的交易日，避免拖到历史日期时名称错位。
+// 这些标签跟随仪表盘选中的交易日，避免拖到历史日期时名称错位。
 // ============================================================================
 
 // The six persistent label handles now live in f_render_dashboard7103().
@@ -4426,7 +4447,7 @@ f_signed_int(int v) =>
     v > 0 ? "+" + str.tostring(v) : str.tostring(v)
 
 // Two dashboard columns and the original right-side spacer.
-var table dash = table.new(position.top_right, 3, 15, border_width = 2, frame_width = 2)
+var table dash = orpSymbolActive and showDashboard ? table.new(dashAnchor, 3, 15, border_width = 2, frame_width = 2) : na
 
 f_portrait_byte721(string s, int offset) =>
     string digits = "0123456789ABCDEF"
@@ -4448,20 +4469,21 @@ f_draw_signature721(table badge, string preset, int side) =>
             string scanline = str.substring(preset, offset, offset + side)
             for x = 0 to side - 1
                 int index = str.pos("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", str.substring(scanline, x, x + 1))
+                // Every pixel, including the background, sets the same explicit row and column dimensions.
                 table.cell(badge, x, y, "", width = tileWidth, height = tileHeight, bgcolor = swatches.get(index))
         // A single unmerged cell sizes the text column to its longest line. Every pixel row retains its tile height.
         table.cell(badge, side, side - 1, "SPX Opening Range Probe (ORP)", height = tileHeight, text_size = 12, text_formatting = text.format_bold, text_color = navy, bgcolor = navy)
-    table.cell(badge, side, 0, "SPX Opening Range Probe (ORP)\nVersion 7.21.1\nBy VincentWangCD", text_halign = text.align_left, text_size = 12, text_formatting = text.format_bold, text_color = color.white, bgcolor = navy, tooltip = "SPX Opening Range Probe (ORP) v7.21.1")
+    table.cell(badge, side, 0, "SPX Opening Range Probe (ORP)\nVersion 7.21.7\nBy VincentWangCD", text_halign = text.align_left, text_size = 12, text_formatting = text.format_bold, text_color = color.white, bgcolor = navy, tooltip = "SPX Opening Range Probe (ORP) v7.21.7")
     if side > 0
         table.merge_cells(badge, side, 0, side, side - 2)
     0
 
-if barstate.isfirst and showDashboard
+if orpSymbolActive and barstate.isfirst and showDashboard
     string preset = str.upper(str.trim(portrait721))
     int side = str.length(preset) == 1817 ? 40 : str.length(preset) == 617 ? 20 : 0
     if not showPortrait721 or side == 0 or str.match(preset, "^[0-9A-F]{216}:[0-9A-Z]+$") != preset
         side := 0
-    var table authorBadge721 = table.new(position.bottom_left, side + 1, math.max(1, side), frame_width = 0, border_width = 0)
+    table authorBadge721 = table.new(dashAnchor == position.bottom_left ? position.bottom_right : position.bottom_left, side + 1, math.max(1, side), frame_width = 0, border_width = 0)
     f_draw_signature721(authorBadge721, preset, side)
 
 // v7.15 Range presentation is isolated to keep the main/dashboard body small.
@@ -4572,13 +4594,6 @@ f_render_dashboard7103() =>
     // ------------------------------------------------------------------------
     // 关键水平线文字标签
     // ------------------------------------------------------------------------
-    if not na(lblORHigh)
-        label.delete(lblORHigh)
-        lblORHigh := na
-    if not na(lblORLow)
-        label.delete(lblORLow)
-        lblORLow := na
-
     bool selectedIsLiveDay = selectedDay == dayKey
 
     // v7.0沿用v6.6：实时日直接使用已经锁定的当前OR；历史日继续用数据库快照。
@@ -4590,8 +4605,17 @@ f_render_dashboard7103() =>
         int visibleSpanMs = chart.right_visible_bar_time - chart.left_visible_bar_time
         int levelLabelTime = chart.right_visible_bar_time - int(float(visibleSpanMs) * 0.12)
 
-        lblORHigh := label.new(levelLabelTime, levelORH, "OR HIGH", xloc = xloc.bar_time, yloc = yloc.price, color = color.new(color.rgb(30, 100, 220), 55), style = label.style_label_left, textcolor = color.black, size = size.small)
-        lblORLow := label.new(levelLabelTime, levelORL, "OR LOW", xloc = xloc.bar_time, yloc = yloc.price, color = color.new(color.rgb(30, 100, 220), 55), style = label.style_label_left, textcolor = color.black, size = size.small)
+        if na(lblORHigh)
+            lblORHigh := label.new(levelLabelTime, levelORH, "OR HIGH", xloc = xloc.bar_time, yloc = yloc.price, color = color.new(color.rgb(30, 100, 220), 55), style = label.style_label_left, textcolor = color.black, size = size.small)
+            lblORLow := label.new(levelLabelTime, levelORL, "OR LOW", xloc = xloc.bar_time, yloc = yloc.price, color = color.new(color.rgb(30, 100, 220), 55), style = label.style_label_left, textcolor = color.black, size = size.small)
+        else
+            label.set_xy(lblORHigh, levelLabelTime, levelORH)
+            label.set_xy(lblORLow, levelLabelTime, levelORL)
+    else if not na(lblORHigh)
+        label.delete(lblORHigh)
+        label.delete(lblORLow)
+        lblORHigh := na
+        lblORLow := na
 
     // ---------- Direction ----------
     string liveDirectionText = "—"
@@ -4867,9 +4891,9 @@ f_render_dashboard7103() =>
         else
             ndDashSignal := ndSignal
             ndDashRoute := ndRoute
-            ndDashCallMomo := ndCallMomoScore
-            ndDashCallSnap := ndCallSnapScore
-            ndDashPut := ndPutScore
+            ndDashCallMomo := ndScoreWindow and ndMomoDataReady ? ndCallMomoScore : na
+            ndDashCallSnap := ndScoreWindow and ndCommonDataReady ? ndCallSnapScore : na
+            ndDashPut := ndScoreWindow and ndCommonDataReady and ndMacroDataReady ? ndPutScore : na
             ndDashVIX1D := ndVIX1DMovePct
             ndDashBG := ndSignalBG
     else
@@ -4892,7 +4916,7 @@ f_render_dashboard7103() =>
     // ---------------- v7.3 LARGE COMPACT TABLE ----------------
     // 新增“跟随”一行；不新增plotshape，FOLLOW标记用label.new。
     table.cell(dash, 0, 0, str.format("{0}  {1} {2}分", selectedDay, syminfo.ticker, chartMinutes719), bgcolor = color.rgb(25, 35, 50), text_color = color.white, text_size = 12, text_formatting = text.format_bold)
-    table.cell(dash, 1, 0, "SPX Opening Range Probe (ORP) v7.21.1", tooltip = "SPX Opening Range Probe (ORP) By VincentWangCD · v7.21.1", bgcolor = color.rgb(25, 35, 50), text_color = color.white, text_size = 14, text_formatting = text.format_bold)
+    table.cell(dash, 1, 0, "SPX Opening Range Probe (ORP) v7.21.7", tooltip = "SPX Opening Range Probe (ORP) By VincentWangCD · v7.21.7", bgcolor = color.rgb(25, 35, 50), text_color = color.white, text_size = 14, text_formatting = text.format_bold)
 
     f_dash_row7211(1, "方向", directionDisplay, directionBG, scoreTooltip, fg = color.white, valueSize = 13)
 
@@ -4917,14 +4941,6 @@ f_render_dashboard7103() =>
     f_dash_row7211(11, "次日", ndDashSignal, ndDashBG, ndTooltip)
 
     if showJournalStatus
-        int loadedDayCount = array.size(recDay)
-        int loadedEODCount = 0
-        if loadedDayCount > 0
-            for i = 0 to loadedDayCount - 1
-                if array.get(recEOD, i)
-                    loadedEODCount += 1
-        string loadedFirstDay = loadedDayCount > 0 ? array.get(recDay, 0) : "—"
-        string loadedLastDay = loadedDayCount > 0 ? array.get(recDay, loadedDayCount - 1) : "—"
         string journalDashText = str.format("{0}｜{1}日/{2}EOD｜备份{3}", enableJournalExport ? "CSV ON" : "CSV OFF", loadedDayCount, loadedEODCount, enableJournalAlert ? "ON（需建提醒）" : "OFF")
         if inRTHClock and not sessionHasOpen
             journalDashText := "缺开盘K｜请向左加载历史"
@@ -4936,14 +4952,13 @@ f_render_dashboard7103() =>
     if showEarlyWatch or openingWatch711
         string earlyDashText = "10:00 " + f_early_name(selEarly1000) + "｜10:15 " + f_early_name(selEarly1015)
         bool openingLive717 = selectedIsLiveDay and inRTHClock and priceBarMinute < 600 and time <= chart.right_visible_bar_time
+        Opening717 openSnapshot = openingLive717 ? opening717 : openingSnapshots.get(selectedDay)
         if openingWatch711
-            string openDisplay711 = openingHistory711.contains(selectedDay) ? openingHistory711.get(selectedDay) : "缺可用早盘快照｜等首5分钟数据"
-            if openingLive717
-                openDisplay711 := f_opening_brief717(opening717)
+            string openDisplay711 = na(openSnapshot) ? "缺可用早盘快照｜等首5分钟数据" : f_opening_brief717(openSnapshot)
             earlyDashText := (openingLive717 ? "早盘 " : "早盘快照 ") + openDisplay711 + (showEarlyWatch ? "\n" + earlyDashText : "")
         string earlyTooltip = "O↑/O↓为独立实验观察；此处O时间为实际确认收盘ET，图标仍放在对应当前周期K线。每方向每天最多一次；需当日连续当前周期K线。不是BD/Probe，不承诺抓住每次早盘上涨/下跌。\n早盘结构观察（ET），使用截至10:00 / 10:15的最后一根已收盘K线快照。\n10:00：" + selEarlyDetail1000 + "\n\n10:15：" + selEarlyDetail1015 + "\n\n三项使用当前Move阈值、CLV≥75%/≤25%、VWAP上方占比≥65%/≤35%。三项全同向才偏多/偏空。未一致不等于全天震荡；不预测全天高低点，不改变10:30正式信号。"
         if openingWatch711
-            earlyTooltip := (openingDetail717.contains(selectedDay) ? openingDetail717.get(selectedDay) : openingLive717 ? f_opening_detail717(opening717) : "缺少该时点完整早盘说明。") + "\n\n10:00 / 10:15为独立已收盘快照；在所示时点之前不可用。\n" + earlyTooltip
+            earlyTooltip := (na(openSnapshot) ? "缺少该时点完整早盘说明。" : f_opening_detail717(openSnapshot)) + "\n\n10:00 / 10:15为独立已收盘快照；在所示时点之前不可用。\n" + earlyTooltip
         if chartMinutes719 == 30
             earlyDashText := "10:00 " + f_early_name(selEarly1000) + "｜10:15不适用｜O仅1/5分"
         else if hourly720
@@ -4976,12 +4991,15 @@ f_render_dashboard7103() =>
     else
         f_dash_empty7211(14)
 
-    // 右侧透明缓冲：约占图表宽度4%，给TradingView浮动按钮让位。
-    for r = 0 to 14
-        table.cell(dash, 2, r, "", bgcolor = color.new(color.white, 100), width = 4)
     0
 
-if barstate.islast and showDashboard
+if orpSymbolActive and barstate.isfirst and showDashboard
+    for r = 0 to 14
+        table.cell(dash, 2, r, "", bgcolor = color.new(color.white, 100), width = 4)
+
+// Commit the historical view before live ticks start. Refresh coverage at bar closes.
+bool historicalDashboard = marketDay7171 > lastViewDate and array.size(visibleDays) > 0 and visibleCachedDay7171 != dayKey
+if orpSymbolActive and showDashboard and ((barstate.islastconfirmedhistory and historicalDashboard) or (barstate.islast and (not historicalDashboard or barstate.isconfirmed or newRTH or not historicalDashboard[1])))
     f_render_dashboard7103()
 
 // ============================================================================
@@ -5080,12 +5098,12 @@ f_render_pools7103() =>
 
 // Commit at closes; reproduce first-lock drawings on EVERY unconfirmed tick.
 // Pine rollback must not make the initial OR lines disappear after the first tick.
-if barstate.islastconfirmedhistory or (barstate.islast and (barstate.isconfirmed or (orEnd and orReady)))
+if orpSymbolActive and (barstate.islastconfirmedhistory or (barstate.islast and (barstate.isconfirmed or (orEnd and orReady))))
     f_render_pools7103()
 // End v7.14 drawing pools.
 
 // v7.12 reuses two line IDs; no new plot or alertcondition budget.
-var table pmTable712 = table.new(showDashboard ? position.bottom_center : position.bottom_left, 1, 6)
+var table pmTable712 = orpSymbolActive ? table.new(showDashboard ? position.bottom_center : position.bottom_left, 1, 6) : na
 var array<label> pmNotePool712 = array.new<label>()
 
 f_note_pm712(PositionManager712 s) =>
@@ -5135,11 +5153,11 @@ f_render_pm712(PositionManager712 s) =>
         table.clear(pmTable712, 0, 0, 0, 5)
     0
 
-if pmEnabled712 and pmNotes712 and barstate.isconfirmed and pm712.event != 0 and pm712.event != 2
+if orpSymbolActive and pmEnabled712 and pmNotes712 and barstate.isconfirmed and pm712.event != 0 and pm712.event != 2
     f_note_pm712(pm712)
-if barstate.islast
+if orpSymbolActive and barstate.islast
     f_render_pm712(pm712)
-if pmEnabled712 and pmAlerts712 and barstate.isconfirmed and pm712.event != 0 and (not enableJournalAlert or not journalBackupOnly)
+if orpSymbolActive and pmEnabled712 and pmAlerts712 and barstate.isconfirmed and pm712.event != 0 and (not enableJournalAlert or not journalBackupOnly)
     alert("ORRP712 MANUAL|" + syminfo.ticker + "|" + str.format_time(time_close, "yyyy-MM-dd HH:mm", marketTZ) + " ET|" + pm712.eventText + "|structure=" + str.tostring(pm712.structure, format.mintick) + "|initial_risk=" + str.tostring(pm712.hard, format.mintick) + "|reference_only_no_order", alert.freq_once_per_bar_close)
 // End v7.12 presentation and optional alerts.
 
@@ -5233,11 +5251,11 @@ f_send_journal7103() =>
         float(bFailCount),
         (shortAbsorption ? 1.0 : 0.0),
         (longAbsorption ? 1.0 : 0.0),
-        float(powerDayCode),
+        scheduledHalfDay ? float(na) : float(powerDayCode),
         powerDayTriggerMovePct * 100.0,
-        ndMomoDataReady ? float(ndCallMomoScore) : na,
-        ndCommonDataReady ? float(ndCallSnapScore) : na,
-        ndCommonDataReady and ndMacroDataReady ? float(ndPutScore) : na,
+        float(ndEodCallMomoScore),
+        float(ndEodCallSnapScore),
+        float(ndEodPutScore),
         inNextDayWindow ? ndSignalCode : na,
         ndVIX1DMovePct,
         ndCloseRetPrev * 100.0
@@ -5350,7 +5368,7 @@ f_send_journal7103() =>
     alert(journalAlertMessage, alert.freq_once_per_bar_close)
     0
 
-if enableJournalAlert and journalCloseBar and barstate.isconfirmed
+if orpSymbolActive and enableJournalAlert and journalCloseBar and barstate.isconfirmed
     f_send_journal7103()
 
 // 在所有冻结/导出/备份完成后设置；输入误设为多分钟时也不会重复发送。
@@ -5361,23 +5379,23 @@ if journalCloseBar and barstate.isconfirmed
 // 34. ALERTS
 // ============================================================================
 
-alertcondition(inRTH and barstate.isconfirmed and upAccept == confirmBars, "OR Long Accepted", "OR upside acceptance confirmed.")
-alertcondition(inRTH and barstate.isconfirmed and downAccept == confirmBars, "OR Short Accepted", "OR downside acceptance confirmed.")
-alertcondition(bottomProbe, "Bottom Probe", "Bottom Probe trigger detected.")
-alertcondition(topProbe, "Top Probe", "Top Probe trigger detected.")
-alertcondition(topDiv, "MACD Top Divergence", "Current-chart MACD top divergence detected.")
-alertcondition(bottomDiv, "MACD Bottom Divergence", "Current-chart MACD bottom divergence detected.")
+alertcondition(orpSymbolActive and inRTH and barstate.isconfirmed and upAccept == confirmBars, "OR Long Accepted", "OR upside acceptance confirmed.")
+alertcondition(orpSymbolActive and inRTH and barstate.isconfirmed and downAccept == confirmBars, "OR Short Accepted", "OR downside acceptance confirmed.")
+alertcondition(orpSymbolActive and bottomProbe, "Bottom Probe", "Bottom Probe trigger detected.")
+alertcondition(orpSymbolActive and topProbe, "Top Probe", "Top Probe trigger detected.")
+alertcondition(orpSymbolActive and topDiv, "MACD Top Divergence", "Current-chart MACD top divergence detected.")
+alertcondition(orpSymbolActive and bottomDiv, "MACD Bottom Divergence", "Current-chart MACD bottom divergence detected.")
 // v6.1：TradingView每个脚本最多64个plot count。
 // alertcondition() 本身也消耗plot count，因此把v6.0新增的8个Probe结果Alert
 // 合并成2个总Alert；Dashboard和Journal里的强/弱/失败统计完全保留。
 bool probeEffectCompleted = tStrongNow or tWeakNow or tFailNow or bStrongNow or bWeakNow or bFailNow
 bool probeAbsorptionNew = shortAbsorptionNew or longAbsorptionNew
 
-alertcondition(probeEffectCompleted, "Probe Effectiveness Completed", "A T/B-Probe evaluation completed over the configured number of closed chart bars. Check the dashboard for its MFE classification and path review.")
-alertcondition(probeAbsorptionNew, "Probe Absorption Warning", "Repeated Probe failures detected. Check dashboard: SHORT ABSORPTION or LONG ABSORPTION.")
-alertcondition(ndFinalCall, "SPX/SPY Next-Day CALL Candidate", "SPY-based next-day large-up candidate at the RTH close.")
-alertcondition(ndFinalPut, "SPX/SPY Next-Day PUT Candidate", "SPY-based next-day large-down candidate at the RTH close.")
+alertcondition(orpSymbolActive and probeEffectCompleted, "Probe Effectiveness Completed", "A T/B-Probe evaluation completed over the configured number of closed chart bars. Check the dashboard for its MFE classification and path review.")
+alertcondition(orpSymbolActive and probeAbsorptionNew, "Probe Absorption Warning", "Repeated Probe failures detected. Check dashboard: SHORT ABSORPTION or LONG ABSORPTION.")
+alertcondition(orpSymbolActive and ndFinalCall, "SPX/SPY Next-Day CALL Candidate", "SPY-based next-day large-up candidate at the RTH close.")
+alertcondition(orpSymbolActive and ndFinalPut, "SPX/SPY Next-Day PUT Candidate", "SPY-based next-day large-down candidate at the RTH close.")
 
 // ============================================================================
-// END OF SPX Opening Range Probe (ORP) v7.21.1 By VincentWangCD
+// END OF SPX Opening Range Probe (ORP) v7.21.7 By VincentWangCD
 // ============================================================================
